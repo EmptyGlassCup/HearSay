@@ -1,6 +1,8 @@
 import asyncio
 from hearsay.protocol.codec import encode, decode, decode_human_command, HELP_TEXT
-from hearsay.protocol.events import ClaimEvent
+from hearsay.protocol.events import (
+    ClaimEvent, JustifyEvent, RetractClaimEvent,
+)
 from hearsay.irc.parser import IRCMessage, serialize
 from hearsay.irc.client import IRCClient
 from hearsay.board.board import Board
@@ -10,14 +12,16 @@ from hearsay.ui.server import UIServer
 class Kernel:
     def __init__(self, knowledge_sources, host, port, nickname, budget, goal_threshold,
                  llm_key_present=True):
+        self.knowledge_sources = knowledge_sources
+        self.budget = budget
+        self.goal_threshold = goal_threshold
         self.board = Board()
         self.scheduler = Scheduler(knowledge_sources=knowledge_sources, board=self.board, budget=budget, goal_threshold=goal_threshold)
-        self.budget = budget
         self.client = IRCClient(host=host, port=port, nickname=nickname, on_message=self.on_message)
         self.nickname = nickname
-        self.ui = UIServer(self.board, on_command=self.run_analysis, status_provider=self.status)
-        self._human_claim_counter = 0   # assigns ids to human-typed !claim commands
-        self._goal = None               # the explicitly-set goal (None until !goal)
+        self.ui = UIServer(self.board, on_command=self.handle_ui_command, status_provider=self.status)
+        self._human_claim_counter = 0   # assigns ids to human-typed claims
+        self._goal = None               # the explicitly-set goal (None until set)
         self._llm_key_present = llm_key_present
         self._last_error = None         # last analysis failure, surfaced to the UI
 
@@ -85,7 +89,80 @@ class Kernel:
 
         await self.ui.broadcast()
 
-    async def run_analysis(self, cmd=None):
+    async def handle_ui_command(self, msg):
+        """Route a command from the web UI. `msg` is a dict with a 'cmd' key:
+        run | claim | justify | retract | goal | reset. Every path broadcasts at the end so
+        the graph stays in sync. Bad input is reported to the UI, never crashes the server."""
+        cmd = (msg or {}).get("cmd")
+        try:
+            if cmd == "run":
+                await self._run_analysis()
+                return
+            elif cmd == "claim":
+                self._ui_claim(msg)
+            elif cmd == "justify":
+                self._ui_justify(msg)
+            elif cmd == "retract":
+                self.board.apply(RetractClaimEvent(author="web", retract_claim_id=msg["id"]))
+            elif cmd == "goal":
+                self.set_goal(str(msg.get("text", "")).strip())
+            elif cmd == "reset":
+                self._reset_board()
+            self._last_error = None
+        except Exception as exc:
+            self._last_error = f"{cmd} failed: {exc}"
+        await self.ui.broadcast()
+
+    def _ui_claim(self, msg):
+        """Add a claim from the UI. Evidence takes no premises; hypothesis/conclusion require
+        existing premises (and get a justification), mirroring the IRC !claim rules."""
+        kind = msg["kind"]
+        text = str(msg["text"]).strip()
+        cred = max(0.0, min(1.0, float(msg.get("credibility", 0.8))))
+        premises = tuple(p for p in msg.get("premises", []) if p)
+        if not text:
+            raise ValueError("empty claim text")
+        cid = self._allocate_human_id()
+        if kind == "evidence":
+            if premises:
+                raise ValueError("evidence takes no premises")
+            self.board.apply(ClaimEvent(author="web", claim_id=cid, text=text,
+                                        kind="evidence", level=0, credibility=cred))
+            return
+        if not premises:
+            raise ValueError(f"{kind} requires premises")
+        if any(p not in self.board.claim_events for p in premises):
+            raise ValueError("a premise does not exist on the board")
+        level = max(self.board.claim_events[p].level for p in premises) + 1
+        self.board.apply(ClaimEvent(author="web", claim_id=cid, text=text,
+                                    kind=kind, level=level, credibility=cred))
+        self.board.apply(JustifyEvent(author="web", justification_id=f"{cid}j",
+                                      conclusion=cid, premises=premises))
+
+    def _ui_justify(self, msg):
+        """Add a justification linking an existing conclusion to existing premises."""
+        conclusion = msg["conclusion"]
+        premises = tuple(p for p in msg.get("premises", []) if p)
+        if conclusion not in self.board.claim_events:
+            raise ValueError("conclusion does not exist")
+        if not premises or any(p not in self.board.claim_events for p in premises):
+            raise ValueError("premises must exist")
+        self._human_claim_counter += 1
+        jid = f"wj{self._human_claim_counter}"
+        self.board.apply(JustifyEvent(author="web", justification_id=jid,
+                                      conclusion=conclusion, premises=premises))
+
+    def _reset_board(self):
+        """Clear the board to empty and point the scheduler at the fresh one. Agents' per-run
+        state resets too (new board => their external-set tracking re-engages)."""
+        self.board = Board()
+        self.scheduler.board = self.board
+        self.ui.board = self.board
+        self._human_claim_counter = 0
+        self._goal = None
+        self._last_error = None
+
+    async def _run_analysis(self):
         # Always broadcast at the end — even if the scheduler or an LLM call throws — so the
         # UI's "analysing..." button re-enables instead of hanging forever.
         try:
@@ -96,15 +173,11 @@ class Kernel:
                 if ks_msg is None:
                     continue
                 self.client.send(serialize(ks_msg))
-            self._last_error = None          # clear on a clean run
+            self._last_error = None
         except Exception as exc:
-            # Surface the failure both to IRC and (persistently) to the UI status bar.
             self._last_error = str(exc)
             self.client.send(serialize(IRCMessage(
-                command="PRIVMSG",
-                params=["#control", f"analysis failed: {exc}"])))
-        finally:
-            await self.ui.broadcast()
+                command="PRIVMSG", params=["#control", f"analysis failed: {exc}"])))
     
     async def start(self):
         await self.client.connect()

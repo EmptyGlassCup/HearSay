@@ -78,6 +78,7 @@ All LLM settings live in `src/hearsay/experts/llm_config.py` and are overridable
 | `HEARSAY_LLM_API_KEY` | — | API key (falls back to `DEEPSEEK_API_KEY`) |
 | `HEARSAY_LLM_MAX_TOKENS` | server default | output cap |
 | `HEARSAY_LLM_TIMEOUT` | `600` | request timeout (seconds) |
+| `HEARSAY_UI_PASSWORD` | — | if set, the web UI requires login (see below); unset = open, local-dev mode |
 
 **Hosted API (PowerShell):**
 ```powershell
@@ -109,6 +110,27 @@ This connects to IRC, starts the reasoning engine, and serves the graph.
 
 **4. (Optional) Open an IRC client** and join the channels to watch/participate:
 `#evidence`, `#hypotheses`, `#conclusions`, `#control` on `127.0.0.1:6667`.
+
+### Running it hosted (login-gated)
+
+**HearSay is local-first.** The intended setup is an IRC server and the kernel on your own
+machine, with humans and agents sharing a real IRC blackboard. The hosted login-gated option
+below is only a web demo — a convenience so judges can click through the graph without running
+anything — not the main way the system is meant to be used.
+
+Browsers can't open raw IRC sockets, so in that web-demo mode the UI's own control panel
+replaces IRC injection: you can add claims and justifications, retract a claim, set the goal,
+run analysis, and reset the board — all from the page. There is no IRC server behind the hosted
+URL, so the IRC client view is a local-only experience.
+
+Set a password to gate the UI (never commit it):
+```powershell
+$env:HEARSAY_UI_PASSWORD = "<choose-a-strong-password>"
+python scripts/run_kernel.py
+```
+With the variable set, the page shows a login gate; a correct password issues a short-lived
+session token that the WebSocket must present on its first frame. With the variable unset the
+UI is open — intended for local use only, never for a public host.
 
 ---
 

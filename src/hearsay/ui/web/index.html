@@ -39,12 +39,57 @@
       font-size: 11px; font-weight: 600; }
     #panel .close { position: absolute; top: 10px; right: 12px; cursor: pointer;
       color: #8b949e; }
+
+    /* header buttons */
+    .hbtn { background: #21262d; color: #c9d1d9; border: 1px solid #30363d;
+      border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+    .hbtn:hover { background: #30363d; }
+    #reset-btn { border-color: #6e3a3a; color: #f0a5a5; }
+    #reset-btn:hover { background: #3a2222; }
+
+    /* control panel (left) */
+    #controls { position: absolute; top: 90px; left: 12px; width: 280px;
+      background: #161b22; border: 1px solid #30363d; border-radius: 8px;
+      padding: 14px; font-size: 13px; display: none; box-shadow: 0 4px 16px #0008; }
+    #controls h3 { margin: 0 0 8px; font-size: 13px; color: #8b949e; }
+    #controls label { display: block; color: #8b949e; margin: 8px 0 2px; }
+    #controls input, #controls select, #controls textarea {
+      width: 100%; box-sizing: border-box; background: #0d1117; color: #e6edf3;
+      border: 1px solid #30363d; border-radius: 5px; padding: 5px; font-size: 12px; }
+    #controls button { margin-top: 10px; width: 100%; background: #238636; color: #fff;
+      border: none; border-radius: 6px; padding: 7px; font-weight: 600; cursor: pointer; }
+    #controls button:hover { background: #2ea043; }
+    #controls .hint { color: #6e7681; font-size: 11px; margin-top: 4px; }
+    #controls .close { float: right; cursor: pointer; color: #8b949e; }
+
+    /* login gate */
+    #gate { position: fixed; inset: 0; background: #0d1117; display: none;
+      align-items: center; justify-content: center; z-index: 50; }
+    #gate .box { background: #161b22; border: 1px solid #30363d; border-radius: 10px;
+      padding: 28px; width: 300px; text-align: center; }
+    #gate h2 { margin: 0 0 14px; font-size: 18px; }
+    #gate input { width: 100%; box-sizing: border-box; background: #0d1117; color: #e6edf3;
+      border: 1px solid #30363d; border-radius: 6px; padding: 9px; font-size: 14px; }
+    #gate button { margin-top: 12px; width: 100%; background: #238636; color: #fff;
+      border: none; border-radius: 6px; padding: 9px; font-weight: 600; cursor: pointer; }
+    #gate .err { color: #f85149; font-size: 12px; margin-top: 8px; min-height: 14px; }
   </style>
 </head>
 <body>
+  <div id="gate">
+    <div class="box">
+      <h2>HearSay</h2>
+      <input id="gate-pw" type="password" placeholder="password" autocomplete="current-password" />
+      <button id="gate-go">Enter</button>
+      <div class="err" id="gate-err"></div>
+    </div>
+  </div>
+
   <div id="header">
     <h1>HearSay</h1>
     <button id="run-btn" title="Run the reasoning agents over the current board">Run analysis</button>
+    <button id="controls-btn" class="hbtn" title="Add claims / justifications / retractions">+ Add</button>
+    <button id="reset-btn" class="hbtn" title="Clear the board">Reset</button>
     <span id="status">connecting…</span>
     <div id="legend">
       <span><span class="swatch" style="background:#58a6ff"></span>evidence</span>
@@ -55,6 +100,40 @@
   </div>
   <div id="statusbar"></div>
   <div id="cy"></div>
+
+  <div id="controls">
+    <span class="close" onclick="document.getElementById('controls').style.display='none'">✕</span>
+    <h3>Add to the board</h3>
+
+    <label>Set goal (question)</label>
+    <input id="c-goal" placeholder="What is the root cause…?" />
+    <button data-act="goal">Set goal</button>
+
+    <label>Claim kind</label>
+    <select id="c-kind">
+      <option value="evidence">evidence (no premises)</option>
+      <option value="hypothesis">hypothesis</option>
+      <option value="conclusion">conclusion</option>
+    </select>
+    <label>Credibility (0–1)</label>
+    <input id="c-cred" type="number" min="0" max="1" step="0.05" value="0.8" />
+    <label>Premises (comma-separated ids; hypothesis/conclusion only)</label>
+    <input id="c-prem" placeholder="e1, e2" />
+    <label>Text</label>
+    <textarea id="c-text" rows="2" placeholder="claim text"></textarea>
+    <button data-act="claim">Add claim</button>
+
+    <label>Justify: conclusion id ← premises</label>
+    <input id="j-concl" placeholder="conclusion id" />
+    <input id="j-prem" placeholder="premise ids, comma-separated" />
+    <button data-act="justify">Add justification</button>
+
+    <label>Retract a claim</label>
+    <input id="r-id" placeholder="claim id" />
+    <button data-act="retract">Retract</button>
+    <div class="hint">Retraction cascades to every claim that depended on it.</div>
+  </div>
+
   <div id="panel">
     <span class="close" onclick="document.getElementById('panel').style.display='none'">✕</span>
     <div id="panel-body"></div>
@@ -236,7 +315,7 @@
       if (s.goal) {
         parts.push(`<span class="goal"><b>goal:</b> ${escapeHtml(s.goal)}</span>`);
       } else {
-        parts.push(`<span class="warn">⚠ no goal set — type <b>!goal &lt;question&gt;</b> in IRC</span>`);
+        parts.push(`<span class="warn">⚠ no goal set — use <b>+ Add → Set goal</b></span>`);
       }
       if (s.llm_key_present === false) {
         parts.push(`<span class="err">⚠ no LLM key configured — analysis will fail</span>`);
@@ -253,13 +332,17 @@
     }
 
     let socket = null;
+    let authToken = "";
+
+    function wsProtocol() { return location.protocol === "https:" ? "wss:" : "ws:"; }
 
     function connect() {
-      const ws = new WebSocket(`ws://${location.host}/ws`);
+      const ws = new WebSocket(`${wsProtocol()}//${location.host}/ws`);
       socket = ws;
       const status = document.getElementById("status");
       const runBtn = document.getElementById("run-btn");
       ws.onopen = () => {
+        ws.send(JSON.stringify({ token: authToken }));   // first frame: auth token
         status.textContent = "connected";
         runBtn.disabled = false;
       };
@@ -269,23 +352,97 @@
         setTimeout(connect, 1500);
       };
       ws.onmessage = (msg) => {
-        const snap = JSON.parse(msg.data);
-        render(snap);
-        renderStatus(snap.status || {});
-        // A fresh snapshot after a run means analysis finished.
+        const data = JSON.parse(msg.data);
+        if (data.error) { showGate("session expired — log in again"); return; }
+        render(data);
+        renderStatus(data.status || {});
         status.textContent = "connected";
         runBtn.disabled = false;
       };
     }
 
+    function send(obj) {
+      if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(obj));
+    }
+
+    // --- run / reset / controls ---
     document.getElementById("run-btn").addEventListener("click", () => {
-      if (!socket || socket.readyState !== WebSocket.OPEN) return;
-      socket.send(JSON.stringify({ cmd: "run" }));
+      send({ cmd: "run" });
       document.getElementById("status").textContent = "analysing…";
       document.getElementById("run-btn").disabled = true;
     });
 
-    connect();
+    document.getElementById("reset-btn").addEventListener("click", () => {
+      if (confirm("Clear the entire board?")) send({ cmd: "reset" });
+    });
+
+    document.getElementById("controls-btn").addEventListener("click", () => {
+      const c = document.getElementById("controls");
+      c.style.display = c.style.display === "block" ? "none" : "block";
+    });
+
+    function parseIds(s) {
+      return (s || "").split(",").map((x) => x.trim()).filter(Boolean);
+    }
+
+    document.querySelectorAll("#controls button[data-act]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const act = btn.dataset.act;
+        if (act === "goal") {
+          send({ cmd: "goal", text: document.getElementById("c-goal").value });
+        } else if (act === "claim") {
+          send({
+            cmd: "claim",
+            kind: document.getElementById("c-kind").value,
+            credibility: parseFloat(document.getElementById("c-cred").value),
+            premises: parseIds(document.getElementById("c-prem").value),
+            text: document.getElementById("c-text").value,
+          });
+          document.getElementById("c-text").value = "";
+          document.getElementById("c-prem").value = "";
+        } else if (act === "justify") {
+          send({
+            cmd: "justify",
+            conclusion: document.getElementById("j-concl").value.trim(),
+            premises: parseIds(document.getElementById("j-prem").value),
+          });
+        } else if (act === "retract") {
+          send({ cmd: "retract", id: document.getElementById("r-id").value.trim() });
+        }
+      });
+    });
+
+    // --- login gate ---
+    function showGate(err) {
+      document.getElementById("gate").style.display = "flex";
+      document.getElementById("gate-err").textContent = err || "";
+    }
+    function hideGate() { document.getElementById("gate").style.display = "none"; }
+
+    async function doLogin(pw) {
+      const r = await fetch("/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: pw }),
+      });
+      if (!r.ok) { showGate("wrong password"); return false; }
+      const body = await r.json();
+      authToken = body.token || "";
+      hideGate();
+      connect();
+      return true;
+    }
+
+    document.getElementById("gate-go").addEventListener("click", () =>
+      doLogin(document.getElementById("gate-pw").value));
+    document.getElementById("gate-pw").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") doLogin(document.getElementById("gate-pw").value);
+    });
+
+    // On load: ask whether auth is required. If not, connect directly; if so, show the gate.
+    fetch("/auth").then((r) => r.json()).then((j) => {
+      if (j.auth_required) showGate();
+      else connect();
+    }).catch(() => connect());
   </script>
 </body>
 </html>
