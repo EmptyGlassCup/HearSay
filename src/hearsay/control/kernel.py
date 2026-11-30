@@ -1,4 +1,6 @@
 import asyncio
+import json
+from pathlib import Path
 from hearsay.protocol.codec import encode, decode, decode_human_command, HELP_TEXT
 from hearsay.protocol.events import (
     ClaimEvent, JustifyEvent, RetractClaimEvent,
@@ -108,6 +110,8 @@ class Kernel:
                 self.set_goal(str(msg.get("text", "")).strip())
             elif cmd == "reset":
                 self._reset_board()
+            elif cmd == "example":
+                self._load_example()
             self._last_error = None
         except Exception as exc:
             self._last_error = f"{cmd} failed: {exc}"
@@ -161,6 +165,29 @@ class Kernel:
         self._human_claim_counter = 0
         self._goal = None
         self._last_error = None
+
+    # Path to the demo scenario, relative to the repo root (…/src/hearsay/control/kernel.py).
+    _EXAMPLE_PATH = Path(__file__).resolve().parents[3] / "eval" / "scenarios" / "exfil_stale_geoip.json"
+
+    def _load_example(self):
+        """Load the demo scenario (the one in the video / README) onto a fresh board: the
+        evidence, the pre-seeded hypotheses, their justifications, and the goal. This is
+        Beats 1–2 of scripts/demo_script.md. The operator then runs analysis, supplies the
+        two live linking hypotheses, and retracts the stale GeoIP fact (Beats 3–7) by hand,
+        exactly as the video does — the two conclusions are drawn live by the LLM, not seeded."""
+        data = json.loads(self._EXAMPLE_PATH.read_text(encoding="utf-8"))
+        self._reset_board()
+        for e in data.get("evidence", []) + data.get("claims", []):
+            self.board.apply(ClaimEvent(
+                author="example", claim_id=e["id"], text=e["text"], kind=e["kind"],
+                level=int(e["level"]), credibility=float(e["credibility"])))
+        for j in data.get("justifications", []):
+            self.board.apply(JustifyEvent(
+                author="example", justification_id=j["id"],
+                conclusion=j["conclusion"], premises=tuple(j["premises"])))
+        self.set_goal(str(data.get("question", "")).strip())
+        # Keep human-id allocation from colliding with the scenario's ids.
+        self._human_claim_counter = 0
 
     async def _run_analysis(self):
         # Always broadcast at the end — even if the scheduler or an LLM call throws — so the

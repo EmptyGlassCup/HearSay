@@ -5,8 +5,9 @@
   <title>HearSay — reasoning graph</title>
   <script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
   <style>
-    html, body { margin: 0; height: 100%; background: #0d1117; color: #c9d1d9;
-      font-family: system-ui, sans-serif; }
+    html { height: 100%; }
+    body { margin: 0; height: 100%; background: #0d1117; color: #c9d1d9;
+      font-family: system-ui, sans-serif; display: flex; flex-direction: column; }
     #header { padding: 10px 16px; border-bottom: 1px solid #21262d; display: flex;
       align-items: baseline; gap: 16px; }
     #header h1 { font-size: 16px; margin: 0; font-weight: 600; }
@@ -24,7 +25,11 @@
     #statusbar .goal b { color: #8b949e; font-weight: 600; }
     #statusbar .warn { color: #d29922; }
     #statusbar .err  { color: #f85149; }
-    #cy { width: 100%; height: calc(100% - 44px - 35px); }
+    #notes { position: relative; padding: 10px 40px 10px 16px; font-size: 12.5px;
+      line-height: 1.5; color: #c9d1d9; background: #1c2129; border-bottom: 1px solid #30363d; }
+    #notes b { color: #e6edf3; }
+    #notes .close { position: absolute; top: 8px; right: 12px; cursor: pointer; color: #8b949e; }
+    #cy { width: 100%; flex: 1 1 auto; min-height: 0; }
     #panel {
       position: absolute; top: 56px; right: 12px; width: 300px;
       background: #161b22; border: 1px solid #30363d; border-radius: 8px;
@@ -88,6 +93,7 @@
   <div id="header">
     <h1>HearSay</h1>
     <button id="run-btn" title="Run the reasoning agents over the current board">Run analysis</button>
+    <button id="example-btn" class="hbtn" title="Load the demo scenario from the README / video">Load example</button>
     <button id="controls-btn" class="hbtn" title="Add claims / justifications / retractions">+ Add</button>
     <button id="reset-btn" class="hbtn" title="Clear the board">Reset</button>
     <span id="status">connecting…</span>
@@ -99,6 +105,15 @@
     </div>
   </div>
   <div id="statusbar"></div>
+  <div id="notes">
+    <span class="close" onclick="document.getElementById('notes').style.display='none'">✕</span>
+    <b>Please read the README or watch the demo video first.</b>
+    This is a web-only demo of the HearSay graph; the full local-first experience runs over IRC.
+    Click <b>Load example</b> to seed the demo scenario, then follow the walkthrough.<br />
+    If the reasoning agent does nothing when you press <b>Run analysis</b>, the DeepSeek API key
+    has most likely run out of credits — the board, retraction cascade, and manual claims still
+    work without it.
+  </div>
   <div id="cy"></div>
 
   <div id="controls">
@@ -374,6 +389,12 @@
 
     document.getElementById("reset-btn").addEventListener("click", () => {
       if (confirm("Clear the entire board?")) send({ cmd: "reset" });
+    });
+
+    document.getElementById("example-btn").addEventListener("click", () => {
+      if (confirm("Load the demo scenario? This clears the current board.")) {
+        send({ cmd: "example" });
+      }
     });
 
     document.getElementById("controls-btn").addEventListener("click", () => {
