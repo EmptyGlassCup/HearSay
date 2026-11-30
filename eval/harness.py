@@ -143,16 +143,23 @@ def _parse_true_facts(text: str):
         return None
 
 
-def run_eval(depths, client: OpenAICompatClient, seeds=(1, 2, 3)) -> dict:
-    """Run every system at every depth over several seeds. Returns both the raw per-seed
-    scores and per-(system, depth) aggregates (mean error, mean tokens)."""
+def run_eval(depths, direct_client: OpenAICompatClient,
+             cot_client: OpenAICompatClient | None = None, seeds=(1, 2, 3)) -> dict:
+    """Run every system at every depth over several seeds.
+
+    direct_client : used for llm_direct (intended: thinking DISABLED — the cheap, naive call).
+    cot_client    : used for llm_cot (intended: thinking ENABLED — the model reasons first).
+                    Defaults to direct_client if not given.
+    """
+    if cot_client is None:
+        cot_client = direct_client
     raw: list[SystemScore] = []
     for depth in depths:
         for seed in seeds:
             problem = generate_problem(depth=depth, seed=seed)
             raw.append(score_hearsay(problem, depth, seed))
-            raw.append(score_llm_direct(problem, client, depth, seed))
-            raw.append(score_llm_cot(problem, client, depth, seed))
+            raw.append(score_llm_direct(problem, direct_client, depth, seed))
+            raw.append(score_llm_cot(problem, cot_client, depth, seed))
         _print_depth_summary(depth, raw, seeds)
 
     return {"raw": [asdict(r) for r in raw], "aggregates": _aggregate(raw)}

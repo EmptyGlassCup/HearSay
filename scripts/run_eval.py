@@ -26,14 +26,15 @@ MAX_TOKENS = 32000                # high, so complete answers don't truncate at 
 
 def main():
     require_api_key()
-    # Model/base_url/timeout come from central config (env or defaults); max_tokens is an
-    # experiment-specific override for this correctness sweep.
-    client = make_client(max_tokens=MAX_TOKENS, thinking=True)   # consistent with prior eval runs
+    # Two clients, differing only in the thinking flag, so the two LLM systems form a clean
+    # axis: naive (no reasoning pass) vs chain-of-thought (reasoning enabled).
+    direct_client = make_client(max_tokens=MAX_TOKENS, thinking=False)  # llm_direct: naive
+    cot_client    = make_client(max_tokens=MAX_TOKENS, thinking=True)   # llm_cot: reasons first
 
     n_calls = len(DEPTHS) * len(SEEDS) * 2  # two LLM systems (direct + cot) per problem
     print(f"Running evaluation: {len(DEPTHS)} depths x {len(SEEDS)} seeds, "
-          f"~{n_calls} LLM calls total...\n")
-    results = run_eval(DEPTHS, client, seeds=SEEDS)
+          f"~{n_calls} LLM calls total (direct=thinking off, cot=thinking on)...\n")
+    results = run_eval(DEPTHS, direct_client, cot_client, seeds=SEEDS)
 
     out_dir = Path(__file__).resolve().parents[1] / "eval" / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
