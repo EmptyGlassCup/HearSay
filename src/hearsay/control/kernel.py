@@ -98,21 +98,26 @@ class Kernel:
         cmd = (msg or {}).get("cmd")
         try:
             if cmd == "run":
+                # _run_analysis manages its own _last_error (clear on success, set on failure).
+                # Fall through to the shared broadcast below so the UI redraws and the
+                # "analysing…" button re-enables.
                 await self._run_analysis()
-                return
             elif cmd == "claim":
                 self._ui_claim(msg)
+                self._last_error = None
             elif cmd == "justify":
                 self._ui_justify(msg)
+                self._last_error = None
             elif cmd == "retract":
                 self.board.apply(RetractClaimEvent(author="web", retract_claim_id=msg["id"]))
+                self._last_error = None
             elif cmd == "goal":
                 self.set_goal(str(msg.get("text", "")).strip())
+                self._last_error = None
             elif cmd == "reset":
                 self._reset_board()
             elif cmd == "example":
                 self._load_example()
-            self._last_error = None
         except Exception as exc:
             self._last_error = f"{cmd} failed: {exc}"
         await self.ui.broadcast()
