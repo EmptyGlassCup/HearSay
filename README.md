@@ -122,6 +122,33 @@ name=local,    model=llama-3.1-8b,   base_url=http://localhost:1234/v1
 When `HEARSAY_LLM_MODELS` is unset, a single agent runs from the single-model variables above —
 existing setups are unchanged.
 
+### Scheduler and run tuning
+
+`scripts/run_kernel.py` reads these from the environment; the defaults reproduce the built-in
+behaviour, so none are required.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HEARSAY_BUDGET` | `10` | work budget per **Run analysis**; each knowledge-source activation spends its `cost` (an LLM call costs more than a classical check), so a larger budget runs more steps per press |
+| `HEARSAY_GOAL_THRESHOLD` | `0.0` | stop a run early once a goal claim reaches this credibility (`0.0` = never stop early) |
+| `HEARSAY_MAX_HYPOTHESES` | `5` | contributions an agent makes before going quiet, until the board changes again |
+| `HEARSAY_SCHED_WEIGHTS` | `1.0,1.0,0.5,0.3` | scoring weights `credibility,utility,novelty,cost` — bias the scheduler toward believable triggers, progress toward a conclusion, exploring un-worked claims, or avoiding expensive sources |
+| `HEARSAY_IRC_HOST` | `127.0.0.1` | IRC server host |
+| `HEARSAY_IRC_PORT` | `6667` | IRC server port |
+| `HEARSAY_NICKNAME` | `hearsay` | the kernel bot's IRC nickname |
+
+The scheduler scores each candidate activation as
+`credibility·w_cred + utility·w_util + novelty·w_nov − cost·w_cost` and picks the highest,
+spending its cost from the budget, until the budget runs out. Raising `cost`'s weight makes it
+prefer cheap classical knowledge sources over LLM calls; raising `utility` pushes it toward
+activations that build higher-level claims (closer to a conclusion).
+
+```powershell
+# e.g. do more work per run and prefer progress toward a conclusion over exploration
+$env:HEARSAY_BUDGET = "25"
+$env:HEARSAY_SCHED_WEIGHTS = "1.0,2.0,0.2,0.3"
+```
+
 ---
 
 ## Run it

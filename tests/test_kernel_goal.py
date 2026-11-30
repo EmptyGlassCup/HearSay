@@ -41,3 +41,17 @@ def test_set_goal_skips_sources_without_question():
     applied = k.set_goal("root cause?")
     assert applied == 1                 # only the LLM agent has a `question`
     assert a.question == "root cause?"
+
+
+def test_kernel_forwards_scheduler_weights():
+    from hearsay.control.scheduler import DEFAULT_WEIGHTS
+    custom = {"credibility": 2.0, "utility": 0.1, "novelty": 0.0, "cost": 1.0}
+    k = Kernel(knowledge_sources=[], host="127.0.0.1", port=6667, nickname="hearsay",
+               budget=5, goal_threshold=0.0, weights=custom)
+    assert k.scheduler.weights == custom
+
+
+def test_kernel_weights_default_when_none():
+    from hearsay.control.scheduler import DEFAULT_WEIGHTS
+    k = _kernel([])                      # weights not passed -> None -> scheduler default
+    assert k.scheduler.weights == DEFAULT_WEIGHTS

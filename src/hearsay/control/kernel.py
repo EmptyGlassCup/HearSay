@@ -9,9 +9,10 @@ from hearsay.ui.server import UIServer
 
 class Kernel:
     def __init__(self, knowledge_sources, host, port, nickname, budget, goal_threshold,
-                 llm_key_present=True):
+                 llm_key_present=True, weights=None):
         self.board = Board()
-        self.scheduler = Scheduler(knowledge_sources=knowledge_sources, board=self.board, budget=budget, goal_threshold=goal_threshold)
+        self.scheduler = Scheduler(knowledge_sources=knowledge_sources, board=self.board,
+                                   budget=budget, goal_threshold=goal_threshold, weights=weights)
         self.budget = budget
         self.client = IRCClient(host=host, port=port, nickname=nickname, on_message=self.on_message)
         self.nickname = nickname

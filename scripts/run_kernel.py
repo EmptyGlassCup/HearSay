@@ -19,6 +19,7 @@ Then: open http://127.0.0.1:8000 and connect an IRC client to 127.0.0.1:6667.
       then press "Run analysis" in the web UI.
 """
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -27,30 +28,62 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hearsay.control.kernel import Kernel
 from hearsay.experts.llm_config import make_agents, get_api_key
 
-HOST = "127.0.0.1"
-PORT = 6667
-NICKNAME = "hearsay"
-BUDGET = 10
-GOAL_THRESHOLD = 0.0
+# Tuning knobs — all overridable by environment variables (see the README). The defaults
+# reproduce the previous hardcoded behaviour, so `python scripts/run_kernel.py` with no env
+# set behaves exactly as before.
+WEIGHT_KEYS = ("credibility", "utility", "novelty", "cost")
+
+
+def _env(name, fallback):
+    v = os.environ.get(name)
+    return v if v not in (None, "") else fallback
+
+
+def _parse_weights():
+    """HEARSAY_SCHED_WEIGHTS as 'credibility,utility,novelty,cost' (floats). Returns a dict
+    for the scheduler, or None to use the scheduler's own DEFAULT_WEIGHTS."""
+    raw = _env("HEARSAY_SCHED_WEIGHTS", None)
+    if not raw:
+        return None
+    parts = [p.strip() for p in raw.split(",") if p.strip() != ""]
+    if len(parts) != len(WEIGHT_KEYS):
+        raise SystemExit(
+            f"HEARSAY_SCHED_WEIGHTS needs {len(WEIGHT_KEYS)} comma-separated floats "
+            f"({', '.join(WEIGHT_KEYS)}); got {raw!r}")
+    try:
+        return {k: float(v) for k, v in zip(WEIGHT_KEYS, parts)}
+    except ValueError:
+        raise SystemExit(f"HEARSAY_SCHED_WEIGHTS values must be numbers; got {raw!r}")
 
 
 async def main():
+    host = _env("HEARSAY_IRC_HOST", "127.0.0.1")
+    port = int(_env("HEARSAY_IRC_PORT", "6667"))
+    nickname = _env("HEARSAY_NICKNAME", "hearsay")
+    budget = float(_env("HEARSAY_BUDGET", "10"))
+    goal_threshold = float(_env("HEARSAY_GOAL_THRESHOLD", "0.0"))
+    max_hypotheses = int(_env("HEARSAY_MAX_HYPOTHESES", "5"))
+    weights = _parse_weights()
+
     # Don't hard-exit on a missing key: let the kernel start so the UI can show the warning.
     # (A local endpoint legitimately needs no key.)
     key_present = get_api_key() is not None
     # One agent per configured model (HEARSAY_LLM_MODELS), or a single agent if unset.
-    agents = make_agents(max_hypotheses=5)
+    agents = make_agents(max_hypotheses=max_hypotheses)
     print(f"Agents: {', '.join(a.name for a in agents)}")
+    print(f"Scheduler: budget={budget}, goal_threshold={goal_threshold}, "
+          f"weights={weights or 'default'}, max_hypotheses={max_hypotheses}")
     kernel = Kernel(
         knowledge_sources=agents,
-        host=HOST,
-        port=PORT,
-        nickname=NICKNAME,
-        budget=BUDGET,
-        goal_threshold=GOAL_THRESHOLD,
+        host=host,
+        port=port,
+        nickname=nickname,
+        budget=budget,
+        goal_threshold=goal_threshold,
         llm_key_present=key_present,
+        weights=weights,
     )
-    print("Kernel starting. UI at http://127.0.0.1:8000")
+    print(f"Kernel starting. UI at http://127.0.0.1:8000")
     print('In IRC: !goal <question>  then  !claim evidence 0.9 <fact>  then press Run analysis.')
     await kernel.start()
 
