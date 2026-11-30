@@ -8,6 +8,10 @@ Prereqs:
     For a local model:
         $env:HEARSAY_LLM_BASE_URL = "http://localhost:1234/v1"
         $env:HEARSAY_LLM_MODEL    = "<local-model-id>"
+    For SEVERAL agents (one per model), set HEARSAY_LLM_MODELS (see llm_config / README):
+        $env:HEARSAY_LLM_MODELS = "name=deepseek, model=deepseek-flash,
+          base_url=https://api.deepseek.com/v1, api_key_env=DEEPSEEK_API_KEY;
+          name=local, model=llama-3.1-8b, base_url=http://localhost:1234/v1"
 
 Run:  python scripts/run_kernel.py
 Then: open http://127.0.0.1:8000 and connect an IRC client to 127.0.0.1:6667.
@@ -21,8 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from hearsay.control.kernel import Kernel
-from hearsay.experts.llm_config import make_client, get_api_key
-from hearsay.experts.llm_hypothesis import LLMHypothesisKS
+from hearsay.experts.llm_config import make_agents, get_api_key
 
 HOST = "127.0.0.1"
 PORT = 6667
@@ -35,14 +38,11 @@ async def main():
     # Don't hard-exit on a missing key: let the kernel start so the UI can show the warning.
     # (A local endpoint legitimately needs no key.)
     key_present = get_api_key() is not None
-    agent = LLMHypothesisKS(
-        llm=make_client(),
-        name="agent",
-        id_prefix="a",
-        max_hypotheses=5,
-    )
+    # One agent per configured model (HEARSAY_LLM_MODELS), or a single agent if unset.
+    agents = make_agents(max_hypotheses=5)
+    print(f"Agents: {', '.join(a.name for a in agents)}")
     kernel = Kernel(
-        knowledge_sources=[agent],
+        knowledge_sources=agents,
         host=HOST,
         port=PORT,
         nickname=NICKNAME,

@@ -90,6 +90,38 @@ $env:HEARSAY_LLM_BASE_URL = "http://localhost:1234/v1"
 $env:HEARSAY_LLM_MODEL    = "<your-local-model-id>"
 ```
 
+### Several models (one agent each)
+
+The blackboard is multi-agent by design: each distinct LLM becomes its own expert, posting to
+the shared board and building on (or disagreeing with) the others. Configure one agent per
+model with `HEARSAY_LLM_MODELS` — a list of agents separated by `;`, each a set of
+`key=value` fields separated by `,`:
+
+| Field | Meaning |
+|---|---|
+| `name` | agent name (and the basis for its claim-id prefix); defaults to `model` |
+| `model` | model id (required) |
+| `base_url` | OpenAI-compatible endpoint; defaults to `HEARSAY_LLM_BASE_URL` |
+| `api_key_env` | **name** of the env var holding this provider's key; no key if omitted |
+| `thinking` | `on`/`off` — enable the model's internal reasoning pass |
+| `max_tokens` | per-agent output cap |
+
+Each agent's key comes **only** from its own `api_key_env`, so one provider's key is never
+sent to another endpoint. Any provider works as long as it is OpenAI-compatible.
+
+```powershell
+$env:DEEPSEEK_API_KEY = "sk-..."
+$env:OPENAI_API_KEY   = "sk-..."
+$env:HEARSAY_LLM_MODELS = @"
+name=deepseek, model=deepseek-flash, base_url=https://api.deepseek.com/v1, api_key_env=DEEPSEEK_API_KEY;
+name=gpt,      model=gpt-4o-mini,    base_url=https://api.openai.com/v1,    api_key_env=OPENAI_API_KEY;
+name=local,    model=llama-3.1-8b,   base_url=http://localhost:1234/v1
+"@
+```
+
+When `HEARSAY_LLM_MODELS` is unset, a single agent runs from the single-model variables above —
+existing setups are unchanged.
+
 ---
 
 ## Run it
