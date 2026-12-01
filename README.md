@@ -217,3 +217,6 @@ with cost *variance* widening at depth (identical-difficulty problems ranged ~2�
 A single LLM also began **orphaning beliefs** — asserting conclusions with no surviving
 support — from around depth 10. HearSay is correct and free at every depth by construction.
 (`scripts/measure_token_growth.py` and `scripts/run_eval.py` reproduce these.)
+
+## License
+This project is licensed under the terms of the MIT license.
